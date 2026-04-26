@@ -132,6 +132,7 @@
 #include <sys/proc_info.h>
 #include <sys/ucred.h>
 #include <libproc.h>
+#include <launch.h>
 #endif
 
 #include "openssh/digest.h"
@@ -208,6 +209,7 @@ static boolean_t allow_any_zoneid = B_FALSE;
 static char *pinmem = NULL;
 static char *pin = NULL;
 static size_t pin_len = 0;
+static boolean_t socket_managed_by_launchd = B_FALSE;
 
 static struct sshkey *cak = NULL;
 
@@ -2869,9 +2871,9 @@ cleanup_socket(void)
 	if (cleanup_pid != 0 && getpid() != cleanup_pid)
 		return;
 	sdebug("%s: cleanup", __func__);
-	if (socket_name[0])
+	if (!socket_managed_by_launchd && socket_name[0])
 		unlink(socket_name);
-	if (socket_dir[0])
+	if (!socket_managed_by_launchd && socket_dir[0])
 		rmdir(socket_dir);
 }
 
@@ -3047,6 +3049,36 @@ unix_listener(const char *path, int backlog, int unlink_first)
 	return sock;
 }
 
+#if defined(__APPLE__)
+static int
+launchd_listener(const char *name)
+{
+	int *fds = NULL;
+	size_t nfds = 0;
+	int err, i, sock;
+
+	err = launch_activate_socket(name, &fds, &nfds);
+	if (err != 0) {
+		errno = err;
+		return (-1);
+	}
+	if (fds == NULL || nfds < 1) {
+		errno = ENOENT;
+		return (-1);
+	}
+	if (nfds != 1) {
+		for (i = 0; i < (int)nfds; ++i)
+			close(fds[i]);
+		free(fds);
+		errno = E2BIG;
+		return (-1);
+	}
+	sock = fds[0];
+	free(fds);
+	return (sock);
+}
+#endif
+
 /* Make a template filename for mk[sd]temp() */
 static void
 mktemp_proto(char *s, size_t len)
@@ -3086,6 +3118,9 @@ main(int ac, char **av)
 	errf_t *err;
 	struct passwd *pwd;
 	boolean_t do_umask = B_TRUE;
+#if defined(__APPLE__)
+	const char *launchd_socket_path = NULL;
+#endif
 
 #if !defined(__APPLE__)
 	int fd;
@@ -3256,6 +3291,28 @@ main(int ac, char **av)
 		exit(0);
 	}
 	parent_pid = getpid();
+	snprintf(pidstrbuf, sizeof (pidstrbuf), "%ld", (long)parent_pid);
+
+#if defined(__APPLE__)
+	if (agentsocket == NULL)
+		launchd_socket_path = getenv(SSH_AUTHSOCKET_ENV_NAME);
+	if (launchd_socket_path != NULL) {
+		sock = launchd_listener("Listeners");
+		if (sock >= 0) {
+			socket_managed_by_launchd = B_TRUE;
+			socket_dir[0] = '\0';
+			strlcpy(socket_name, launchd_socket_path,
+			    sizeof (socket_name));
+			goto socket_ready;
+		}
+		if (errno != ESRCH && errno != ENOENT) {
+			saved_errno = errno;
+			error("%s: launch_activate_socket(Listeners): %s",
+			    __func__, strerror(saved_errno));
+			cleanup_exit(1);
+		}
+	}
+#endif
 
 	if (agentsocket == NULL) {
 		/* Create private directory for agent socket */
@@ -3282,6 +3339,8 @@ main(int ac, char **av)
 	}
 	if (do_umask)
 		umask(prev_mask);
+
+socket_ready:
 
 	if (d_flag) {
 		ssh_dbglevel = BNY_TRACE;

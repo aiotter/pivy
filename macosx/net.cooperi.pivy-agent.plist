@@ -12,9 +12,15 @@
         <string>-K</string>
         <string>@@CAK@@</string>
         <string>-i</string>
-        <string>-a</string>
-        <string>@@HOME@@/.ssh/pivy-agent.sock</string>
     </array>
+    <key>Sockets</key>
+    <dict>
+        <key>Listeners</key>
+        <dict>
+            <key>SecureSocketWithKey</key>
+            <string>SSH_AUTH_SOCK</string>
+        </dict>
+    </dict>
     <key>StandardErrorPath</key>
     <string>@@HOME@@/Library/Logs/pivy-agent.log</string>
     <key>RunAtLoad</key>

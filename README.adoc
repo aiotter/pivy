@@ -719,8 +719,23 @@ https://github.com/arekinath/pivy/releases[releases page].
 
 After installing the program itself, the installer will prompt you to insert a
 YubiKey or other PIV token using a dialog box. Then it will generate a user
-launchd service to run the agent for you, and add lines to `/etc/profile` to
-default to using it in place of the Keychain agent.
+launchd service to run the agent for you. This makes `SSH_AUTH_SOCK` available
+consistently to processes started from the user's macOS session, regardless of
+which shell, terminal emulator, CLI tool, or GUI application they use. It does
+this using launchd-managed sockets rather than a fixed socket path.
+
+The macOS installer disables `com.openssh.ssh-agent` automatically before
+configuring `pivy-agent` as the session's default agent. This is necessary
+because the macOS system `ssh-agent` also uses `SecureSocketWithKey` with
+`SSH_AUTH_SOCK`, and if both are loaded in the same launchd context, the
+effective value of `SSH_AUTH_SOCK` is not specified.
+
+To switch back to the system agent later, run:
+
+----
+$ launchctl bootout gui/$UID/net.cooperi.pivy-agent
+$ launchctl bootstrap gui/$UID /System/Library/LaunchAgents/com.openssh.ssh-agent.plist
+----
 
 The `pivy-` programs will also be added to your `PATH`, so they should be
 accessible from any terminal. You'll find them in `/opt/pivy` if you need

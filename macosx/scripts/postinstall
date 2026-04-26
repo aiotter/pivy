@@ -1,6 +1,7 @@
 #!/bin/bash
 set -ex
 user="$(stat -f '%Su' /dev/console)"
+uid="$(id -u "${user}")"
 HOME="/Users/${user}"
 uagents="$HOME/Library/LaunchAgents"
 plist="net.cooperi.pivy-agent.plist"
@@ -34,14 +35,10 @@ while true; do
       > "${uagents}/${plist}"
     chown "${user}" "${uagents}/${plist}"
 
-    /usr/bin/su "${user}" -c "/bin/launchctl load \"${uagents}/${plist}\""
-
-    if ! /usr/bin/grep pivy-agent /etc/profile >/dev/null 2>/dev/null; then
-      echo '# pivy-agent' >> /etc/profile
-      echo 'if [[ ! -e "$SSH_AUTH_SOCK" || "$SSH_AUTH_SOCK" == *"launchd"* ]]; then' >> /etc/profile
-      echo '  SSH_AUTH_SOCK=$HOME/.ssh/pivy-agent.sock; export SSH_AUTH_SOCK;' >>/etc/profile
-      echo 'fi' >>/etc/profile
-    fi
+    /usr/bin/su "${user}" -c "/bin/launchctl disable gui/${uid}/com.openssh.ssh-agent || true"
+    /usr/bin/su "${user}" -c "/bin/launchctl bootout gui/${uid}/com.openssh.ssh-agent || true"
+    /usr/bin/su "${user}" -c "/bin/launchctl bootout gui/${uid}/net.cooperi.pivy-agent || true"
+    /usr/bin/su "${user}" -c "/bin/launchctl bootstrap gui/${uid} \"${uagents}/${plist}\""
     exit 0
   done < <($bindir/pivy-tool -p list)
 done
